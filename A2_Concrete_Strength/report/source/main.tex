@@ -1,0 +1,152 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,margin=0.45in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{array}
+
+\setlength{\columnsep}{0.16in}
+\setlength{\textfloatsep}{4pt plus 1pt minus 1pt}
+\setlength{\intextsep}{4pt plus 1pt minus 1pt}
+\setlength{\floatsep}{4pt plus 1pt minus 1pt}
+\captionsetup{font=scriptsize,labelfont=bf}
+\titlespacing*{\section}{0pt}{4pt}{2pt}
+\titlespacing*{\subsection}{0pt}{2.5pt}{1pt}
+
+\begin{document}
+
+\twocolumn[{
+\begin{center}
+{\small\bfseries THE UNIVERSITY OF LAHORE --- DEPARTMENT OF INTELLIGENT SYSTEMS}\\[1pt]
+{\scriptsize AI-101 INTRODUCTION TO ARTIFICIAL INTELLIGENCE}\\[2pt]
+{\normalsize\bfseries Task A2: Concrete Compressive Strength Prediction}\\[1pt]
+{\scriptsize Fatima Kashif \quad|\quad Roll No. 70177832 \quad|\quad Section A}\\[1pt]
+{\scriptsize Repository: \url{https://github.com/fatima550kashif-byte/AI101-ML-Assignment-70177832} \quad|\quad Instructor: Dr. Muhammad Awais, AI Architect}
+\end{center}
+\vspace{2pt}
+}]
+
+\section{Introduction}
+Concrete compressive strength governs structural safety, yet standard curing tests take up to 28 days before laboratory strength results are available. Predicting strength from mix proportions and sample age helps engineers screen mix designs earlier and reduce delays. In this task, we compare regression models on the UCI Concrete Compressive Strength dataset with and without engineered features, finding that \texttt{MLPRegressor} on 10 engineered features reaches a test RMSE of 5.3143~MPa ($R^2 = 0.8904$), outperforming the raw-feature linear regression baseline (RMSE 9.7965~MPa, $R^2 = 0.6276$).
+
+\section{Problem Statement}
+Given an input vector $x \in \mathbb{R}^{d}$ representing concrete mix ingredients, curing age, and engineered features, learn $f : x \mapsto y$ predicting compressive strength $y$ in MPa. This is a supervised regression task evaluated on a held-out 20\% test split using RMSE, MAE, and $R^2$, with 5-fold cross-validation RMSE on the training split used for model tuning. Strength grows non-linearly with age and falls with higher water-to-cement ratio, while under-prediction risks overly conservative mix adjustments and over-prediction can reduce structural safety margins.
+
+\section{Dataset Used}
+We use the Concrete Compressive Strength dataset from the UCI Machine Learning Repository (ID 165, I-Cheng Yeh, 1998) [1], containing 1,030 laboratory concrete test rows and 8 numeric features: seven mix components in $\text{kg/m}^3$ (\texttt{cement}, \texttt{slag}, \texttt{fly\_ash}, \texttt{water}, \texttt{superplasticizer}, \texttt{coarse\_agg}, \texttt{fine\_agg}) and curing \texttt{age} in days (minimum 1 day), predicting \texttt{strength\_mpa} in MPa. Zero missing values were found, so 0 rows were removed and all 1,030 samples were kept. Raw data is excluded from Git; loading via \texttt{ucimlrepo} is given in \texttt{data/README.md}.
+
+\section{Dataset Statistics}
+Table~\ref{tab:dataset_stats} summarizes the dataset properties and split sizes. As shown in Fig.~\ref{fig:eda_plots}, \texttt{age} is right-skewed with dense early/standard test ages and a tail up to 365 days, while strength rises with curvature in age and declines with water-to-cement ratio.
+
+\begin{table}[t]
+\centering
+\caption{Dataset statistics and split summary (1,030 samples).}
+\label{tab:dataset_stats}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.43\linewidth}p{0.53\linewidth}@{}}
+\toprule
+Property & Value \\
+\midrule
+Samples (cleaned) & 1,030 (0 removed) \\
+Features (num/cat/txt) & 8 raw / 10 eng (0/0/0) \\
+Target range & 2.33--82.6 MPa \\
+Target mean $\pm$ SD & Tr: $35.86\pm16.87$; Te: $35.66\pm16.09$ \\
+Missing values (\%) & 0.00\% \\
+Train / Test (80/20) & 824 / 206 (5-fold CV on train) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\linewidth]{a2_scatter_age_and_wc.png}
+\caption{Strength vs.\ curing age (left) and water/cement ratio (right).}
+\label{fig:eda_plots}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+We evaluate four regressors on 8 raw features and 10 engineered features (\texttt{w\_c\_ratio = water / cement}, \texttt{log\_age = np.log(age)}): (1) \textbf{Linear Regression} baseline; (2) \textbf{Polynomial + Ridge} in a \texttt{Pipeline} (\texttt{PolynomialFeatures}, \texttt{StandardScaler}, \texttt{Ridge}); (3) \textbf{Random Forest}; and (4) \textbf{MLPRegressor} in a \texttt{Pipeline} (\texttt{StandardScaler} + \texttt{MLPRegressor}).
+
+\subsection{Data Split Approach}
+With fixed \texttt{SEED = 42}, we used an 80/20 split (824 train / 206 test) and 5-fold CV on the training split (\texttt{scoring="neg\_root\_mean\_squared\_error"}). Scalers and polynomial transforms were fit inside pipelines on training folds only to prevent leakage; the test set was evaluated once per model.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:hyperparams} lists search spaces and selected settings. \texttt{MLPRegressor} used ReLU hidden layers, \texttt{early\_stopping=True}, \texttt{max\_iter=1500}, and \texttt{random\_state=42}.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameter search space and selected values.}
+\label{tab:hyperparams}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}p{0.22\linewidth}p{0.42\linewidth}p{0.32\linewidth}@{}}
+\toprule
+Model & Search Space & Selected (8 / 10) \\
+\midrule
+Linear Reg. & OLS baseline & Default OLS \\
+Poly+Ridge & $\text{deg}\in\{2,3\}$; $\alpha\in\{0.01,0.1,1,10,100\}$ & $d=3,\alpha=0.01$ / $d=3,\alpha=0.1$ \\
+Rand. Forest & $n\in\{200,500\}$; $\text{depth}\in\{\text{None},5,10,20\}$ & $n=500,d=20$ / $n=200,d=\text{None}$ \\
+MLPReg. & $\text{hid}\in\{(64,32),(128,64)\}$; $\alpha\in\{0.001,0.01,0.1\}$ & $(128,64),\alpha=0.1$ / $(128,64),\alpha=0.01$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:test_results} reports 5-fold CV RMSE and test MAE, RMSE, and $R^2$ across all eight runs (206 test samples). \texttt{MLPRegressor} on 10 features achieved the lowest test RMSE (5.3143~MPa) and highest $R^2$ (0.8904), while \texttt{Random Forest} on 10 features achieved the lowest test MAE (3.6990~MPa). Figure~\ref{fig:pred_actual} shows predicted versus actual strength for the best model.
+
+\begin{table}[t]
+\centering
+\caption{Test-set results (206 samples) and 5-fold CV RMSE (best in bold).}
+\label{tab:test_results}
+\scriptsize
+\setlength{\tabcolsep}{1.2pt}
+\begin{tabular}{@{}lp{0.27\linewidth}cccc@{}}
+\toprule
+Feat & Model & CV RMSE & MAE & RMSE & $R^2$ \\
+\midrule
+8 Raw & Linear Reg. & $10.63\pm0.48$ & 7.7456 & 9.7965 & 0.6276 \\
+8 Raw & Poly+Ridge ($d=3,\alpha=0.01$) & $6.22\pm0.47$ & 4.9731 & 6.8131 & 0.8199 \\
+8 Raw & Rand. Forest ($n=500,d=20$) & $5.29\pm0.39$ & 3.7735 & 5.4991 & 0.8826 \\
+8 Raw & MLP ($(128,64),\alpha=0.1$) & $5.70\pm0.67$ & 4.1730 & 5.7443 & 0.8719 \\
+10 Eng & Linear Reg. & $7.06\pm0.53$ & 5.2949 & 6.5623 & 0.8329 \\
+10 Eng & Poly+Ridge ($d=3,\alpha=0.1$) & $5.07\pm0.49$ & 4.1881 & 5.9222 & 0.8639 \\
+10 Eng & Rand. Forest ($n=200,d=\text{None}$) & $5.28\pm0.33$ & \textbf{3.6990} & 5.3816 & 0.8876 \\
+10 Eng & MLP ($(128,64),\alpha=0.01$) & $5.16\pm0.43$ & 3.7194 & \textbf{5.3143} & \textbf{0.8904} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.68\linewidth]{a2_pred_vs_actual_best.png}
+\caption{Predicted vs.\ actual strength for best \texttt{MLPRegressor} (10 features).}
+\label{fig:pred_actual}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Why linear regression under-performs:} On 8 raw features, Linear Regression has test RMSE 9.7965~MPa ($R^2 = 0.6276$) because strength is non-linear: it rises rapidly with early age and levels off later, while falling non-linearly as water-to-cement ratio increases, leaving systematic curvature in residuals.
+
+\textbf{Effect of engineered features:} Adding \texttt{w\_c\_ratio} and \texttt{log\_age} improves Linear Regression (test RMSE 9.7965 to 6.5623~MPa; $R^2$ 0.6276 to 0.8329) and \texttt{Poly+Ridge} ($d=3$) (test RMSE 6.8131 to 5.9222~MPa; $R^2$ 0.8199 to 0.8639), while Random Forest changes modestly (test RMSE 5.4991 to 5.3816~MPa; MAE 3.7735 to 3.6990~MPa) because tree splits already partition raw features non-linearly.
+
+\textbf{Error analysis and civil engineering insight:} Across age groups on the best model, 1--3 days (24 samples) has MAE 2.3485~MPa and RMSE 2.9334~MPa, while 8--28 days (91 samples) has the largest group error (MAE 4.5254~MPa, RMSE 6.4519~MPa), followed by 29--90 days (29 samples, MAE 3.6171, RMSE 4.5877~MPa) and $>$90 days (30 samples, MAE 3.2001, RMSE 4.3761~MPa). Largest errors reach 25.592 and 25.452~MPa at age 28 days (\texttt{w\_c\_ratio} $\approx$ 0.406--0.407, actual 44.52 vs.\ predicted $\approx$ 70.112 and 69.972~MPa), showing near-identical mixes can diverge when curing temperature, humidity, or compaction is unrecorded. Random Forest importances rank \texttt{w\_c\_ratio} first (0.3627), followed by \texttt{age} (0.1769), \texttt{log\_age} (0.1752), \texttt{slag} (0.0858), and \texttt{cement} (0.0548), highlighting water-to-cement ratio and curing age for civil engineers; unrecorded curing environment is a key limitation.
+
+\section{Conclusion}
+Engineering \texttt{w\_c\_ratio} and \texttt{log\_age} with non-linear models worked well, with \texttt{MLPRegressor} ((128, 64), $\alpha=0.01$) on 10 features reaching the best test RMSE (5.3143~MPa) and $R^2$ (0.8904) and \texttt{Random Forest} achieving the best test MAE (3.6990~MPa). Linear regression on raw features under-performed due to non-linear strength growth, and near-identical mixes still showed errors up to 25.592~MPa. Future work should test gradient boosting and include curing environment records.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (2026) for explaining task requirements, drafting and debugging Python preprocessing, CV, and plotting code, organizing Git commands, and structuring this LaTeX report. The following parts were generated or substantially assisted by AI: notebook code cells, markdown text, repository commands, and this LaTeX report template. I verified this content by running every notebook cell, checking printed metrics and saved PNG figures, and reviewing assignment rules. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\vspace{8pt}
+\begin{thebibliography}{9}
+\footnotesize
+\bibitem{yeh1998} I.-C. Yeh, ``Modeling of strength of high performance concrete using artificial neural networks,'' \emph{Cement and Concrete Research}, vol. 28, no. 12, pp. 1797--1808, 1998. UCI ML Repository ID 165: \texttt{https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength}.
+\bibitem{sklearn} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
