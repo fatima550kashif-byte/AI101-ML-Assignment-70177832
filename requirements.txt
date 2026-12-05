@@ -4,3 +4,12 @@ scikit-learn
 matplotlib
 seaborn
 ucimlrepo
+torch
+transformers
+datasets
+accelerate
+sentencepiece
+evaluate
+rouge-score
+nltk
+tqdm
