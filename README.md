@@ -37,5 +37,6 @@ AI101-ML-Assignment-70177832/
 │   │   └── C2_Report.pdf
 │   └── C2_Abstract_Summarisation.ipynb
 ├── AI_DISCLOSURE.md
+├── .gitignore
 ├── README.md
 └── requirements.txt
