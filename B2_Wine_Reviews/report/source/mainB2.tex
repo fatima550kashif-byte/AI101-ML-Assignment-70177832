@@ -1,0 +1,149 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.65in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{caption}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue,
+    citecolor=black
+}
+
+\setlength{\columnsep}{0.22in}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{8pt}
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt}{2pt}
+\captionsetup{font=footnotesize,labelfont=bf,skip=2pt}
+
+\begin{document}
+
+\begin{center}
+    {\fontsize{9.5}{11}\selectfont\bfseries THE UNIVERSITY OF LAHORE\par}
+    {\fontsize{8}{9.5}\selectfont DEPARTMENT OF INTELLIGENT SYSTEMS \quad AI-101 INTRODUCTION TO ARTIFICIAL INTELLIGENCE\par}
+    \vspace{2pt}
+    {\fontsize{11.5}{13.5}\selectfont\bfseries Task B2: Predicting Wine Critic Ratings from Tasting Notes and Metadata\par}
+    \vspace{2pt}
+    {\fontsize{8.5}{10}\selectfont Fatima Kashif \quad Roll No. 70177832 \quad Section [A]\par}
+    {\fontsize{8}{9.5}\selectfont Repository: \url{https://github.com/fatima550kashif-byte/AI101-ML-Assignment-70177832} \quad Instructor: Dr. Muhammad Awais, AI Architect\par}
+    \vspace{3pt}
+    \hrule
+\end{center}
+
+\section{Introduction}
+Predicting wine critic ratings on the 80--100 point scale helps consumers, producers, and retailers benchmark sensory quality against price and origin when tasting notes are available. We train and compare baseline, linear, and gradient-boosted regressors on de-duplicated \emph{Wine Reviews} data to quantify how much accuracy tasting notes add beyond structured metadata. Combining TF-IDF tasting-note n-grams with metadata via Ridge regression ($\alpha=1.0$) reaches a test RMSE of 1.4537 (MAE 1.1362, $R^2=0.7779$), reducing RMSE by 35.7\% compared to metadata-only Ridge regression (2.2601).
+
+\section{Problem Statement}
+Given an input record $x$ containing a tasting note (\texttt{description}), price (\texttt{price}), and origin/reviewer fields (\texttt{country}, \texttt{province}, \texttt{variety}, \texttt{winery}, \texttt{taster\_name}), we learn a regression function $f: x \mapsto \hat{y}$ where $\hat{y} \in [80, 100]$ predicts critic score \texttt{points}. Success is measured primarily by Root Mean Squared Error (RMSE), alongside Mean Absolute Error (MAE) and $R^2$ on a held-out test set, while accounting for missing prices (7.00\% after deduplication), missing tasters (20.77\%), and sparser records at extreme score bands (80--84 and 95--100).
+
+\section{Dataset Used}
+We use the \emph{Wine Reviews} dataset (\texttt{zynicide/wine-reviews}, file \texttt{winemag-data-130k-v2.csv}, 129,971 initial rows and 13 columns) scraped from \emph{Wine Enthusiast} [1]. Selecting nine relevant columns (\texttt{description}, \texttt{title}, \texttt{price}, \texttt{country}, \texttt{province}, \texttt{variety}, \texttt{winery}, \texttt{taster\_name}, \texttt{points}), removing 9,983 exact duplicate rows, and deduplicating by \texttt{["description", "title"]} (0 additional rows removed) leaves 119,988 clean reviews.
+
+\section{Dataset Statistics}
+After cleaning, \texttt{points} ranges from 80 to 100 (mean $88.44 \pm 3.09$), \texttt{price} ($n=111{,}593$) spans $\$4$ to $\$3{,}300$ (mean $\$35.62 \pm 42.10$, median $\$25.00$), and $\log(\text{price})$ has mean $3.32 \pm 0.66$ ($r=0.6177$ with \texttt{points}). Description length correlates with \texttt{points} at $r=0.5218$, rising from 26.22 words at 80 points to 69.47 at 100.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\caption{Dataset statistics.}
+\begin{tabular}{ll}
+\toprule
+Property & Value \\
+\midrule
+Samples (after cleaning) & 119,988 \\
+Features (num / cat / text) & 1 (\texttt{price}) / 5 / 1 (\texttt{description}) \\
+Target range & 80.0 -- 100.0 (\texttt{points}) \\
+Target mean $\pm$ sd & $88.4422 \pm 3.0929$ \\
+Missing values (post-dedup) & \texttt{price} 7.00\%, \texttt{taster\_name} 20.77\%, \texttt{country}/\texttt{province} 0.05\%, \texttt{variety} 1 row \\
+Train / validation / test & 95,990 / 11,999 / 11,999 (80/10/10) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{eda_points_log_price.png}
+    \caption{Distribution of critic \texttt{points} and $\log(\text{Price})$.}
+    \label{fig:eda_dist}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+This is a supervised regression task comparing a mean-predicting dummy baseline, regularized linear models (\texttt{Ridge} and \texttt{SGDRegressor}), and gradient-boosted decision trees (\texttt{LGBMRegressor}) across metadata-only (1,058 features), text-only (15,000 unigram/bigram TF-IDF features with \texttt{min\_df=5}), and combined (16,058 features) representations. Metadata features apply $\log(\text{price})$ on positive prices, median imputation with a missingness indicator, scaling (\texttt{with\_mean=False}), and frequency-filtered one-hot encoding (\texttt{min\_frequency=25}).
+
+\subsection{Data Split Approach}
+We split the 119,988 rows 80\%/10\%/10\% into train (95,990), validation (11,999), and test (11,999) sets using $\text{SEED}=42$ stratified on decile bins of \texttt{points}. All imputers, scalers, encoders, vectorizers, and $\alpha$ selections are fit strictly on the training/validation splits after de-duplication to prevent data leakage.
+
+\subsection{Parameter Settings}
+\begin{table}[h]
+\centering
+\footnotesize
+\caption{Hyperparameter settings.}
+\begin{tabular}{lll}
+\toprule
+Model & Search space & Selected \\
+\midrule
+\texttt{DummyRegressor} & \texttt{strategy="mean"} & Mean baseline \\
+\texttt{Ridge} & $\alpha \in \{0.1, 1.0, 10.0, 50.0\}$ & $\alpha=10.0$ (meta), $1.0$ (text/comb) \\
+\texttt{SGDRegressor} & Default squared-error SGD & \texttt{random\_state=42} \\
+\texttt{LGBMRegressor} & Default GBDT parameters & \texttt{random\_state=42}, \texttt{n\_jobs=-1} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+\begin{table}[h]
+\centering
+\footnotesize
+\caption{Test-set results ($n_{\text{test}}=11{,}999$). Best value in bold.}
+\begin{tabular}{llrrr}
+\toprule
+Feature Set & Model & MAE & RMSE & $R^2$ \\
+\midrule
+Metadata Only & \texttt{DummyRegressor} & 2.5319 & 3.0844 & $-0.0000$ \\
+Metadata Only & \texttt{Ridge ($\alpha=10.0$)} & 1.7808 & 2.2601 & 0.4631 \\
+Metadata Only & \texttt{SGDRegressor} & 1.7994 & 2.2825 & 0.4524 \\
+Metadata Only & \texttt{LGBMRegressor} & 1.6975 & 2.1707 & 0.5047 \\
+\midrule
+Text Only & \texttt{Ridge ($\alpha=1.0$)} & 1.2985 & 1.6509 & 0.7135 \\
+Text Only & \texttt{SGDRegressor} & 1.9378 & 2.4679 & 0.3598 \\
+Text Only & \texttt{LGBMRegressor} & 1.3316 & 1.6995 & 0.6964 \\
+\midrule
+Combined & \texttt{Ridge ($\alpha=1.0$)} & \textbf{1.1362} & \textbf{1.4537} & \textbf{0.7779} \\
+Combined & \texttt{SGDRegressor} & 1.1620 & 1.4882 & 0.7672 \\
+Combined & \texttt{LGBMRegressor} & 1.1375 & 1.4592 & 0.7762 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{eda_countries_desc_length.png}
+    \caption{Top 10 countries and mean description word count by score.}
+    \label{fig:eda_countries}
+\end{figure}
+
+\subsection{Analysis}
+Tasting notes carry substantially more predictive signal than price and origin alone: text-only \texttt{Ridge} (RMSE 1.6509, $R^2=0.7135$) outperforms metadata-only \texttt{LGBMRegressor} (RMSE 2.1707, $R^2=0.5047$), and combining both modalities yields the best accuracy with \texttt{Ridge ($\alpha=1.0$)} (RMSE 1.4537, $R^2=0.7779$), slightly ahead of \texttt{LGBMRegressor} (RMSE 1.4592, $R^2=0.7762$) while training in 7.67\,s versus 397.21\,s. On high-dimensional sparse TF-IDF features, unscaled \texttt{SGDRegressor} underperforms \texttt{Ridge} on text alone (RMSE 2.4679), whereas \texttt{LGBMRegressor} excels on structured metadata (RMSE 2.1707 vs.\ 2.2601). Key limitations include critic subjectivity, sparse samples at score extremes, and missing price/taster metadata.
+
+\section{Conclusion}
+Pairing sparse 1--2 gram TF-IDF tasting notes with preprocessed price and origin metadata via Ridge regression proved fast, leak-free, and accurate on the Wine Reviews dataset. Standardizing/tuning \texttt{SGDRegressor} and inspecting extreme-score residuals remain clear weaknesses to address. Future work will explore subword/transformer text embeddings and quantile or Huber loss for tail scores.
+
+\section*{AI Use Disclosure}
+I used Gemini for drafting and formatting this LaTeX report and assisting with notebook structure. The following parts were assisted by AI: report LaTeX layout and prose drafting. I verified this content by reviewing every metric, dataset count, and figure against my notebook outputs. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{winereviews} Zack Thoutt, ``Wine Reviews (winemag-data-130k-v2.csv),'' Kaggle, 2017. \url{https://www.kaggle.com/datasets/zynicide/wine-reviews}
+\bibitem{sklearn} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \emph{JMLR}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
