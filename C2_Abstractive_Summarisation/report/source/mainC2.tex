@@ -1,0 +1,138 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\title{Task C2: Abstractive News Summarisation on XSum}
+
+\author{
+\IEEEauthorblockN{Fatima Kashif (Roll No: 70177832, Section: A)}
+\IEEEauthorblockA{Department of Robotics and Artificial Intelligence, The University of Lahore\\
+Instructor: Dr. Muhammad Awais, AI Architect\\
+GitHub: \url{https://github.com/fatima550kashif-byte/AI101-ML-Assignment-70177832}}
+}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+Abstractive news summarisation compresses a multi-paragraph article into a single-sentence summary using novel phrasing rather than copying source sentences. On BBC XSum, summaries are written as single abstractive sentences and rarely copy text verbatim, making extractive first-sentence baselines weak. We sampled 20,000 train, 1,000 validation, and 1,000 test articles from XSum and compared a Lead-1 baseline, a custom LSTM encoder-decoder with attention, and fine-tuned \texttt{t5-small}. On the 1,000-article test set, fine-tuned \texttt{t5-small} achieved the best results with \textbf{31.02} ROUGE-1, \textbf{9.60} ROUGE-2, and \textbf{24.15} ROUGE-L F1, outperforming the LSTM model (\textbf{20.54}/\textbf{4.02}/\textbf{16.92}) and Lead-1 (\textbf{16.21}/\textbf{1.59}/\textbf{11.95}).
+
+\section{Problem Statement}
+Given an article sequence $x = (x_1, \dots, x_T)$ over vocabulary $\mathcal{V}$, learn $f: \mathcal{X} \rightarrow \mathcal{Y}$ to produce a single-sentence abstractive summary $y = (y_1, \dots, y_M)$. This sequence-to-sequence generation task is evaluated via stemmed ROUGE-1, ROUGE-2, and ROUGE-L F1 (\texttt{use\_stemmer=True}), average generated word count, and manual hallucination checking. Key constraints include high lexical novelty between articles and summaries, input truncation limits, repetitive decoding loops, and factual hallucinations.
+
+\section{Dataset Used}
+We used the XSum dataset (\texttt{EdinburghNLP/xsum}) \cite{narayan2018xsum} from Hugging Face (\url{https://huggingface.co/datasets/EdinburghNLP/xsum}, CC BY-SA 4.0 research terms), consisting of BBC articles (\texttt{document}), single-sentence summaries (\texttt{summary}), and \texttt{id}s. Using \texttt{SEED = 42}, we sampled 20,000 train, 1,000 validation, and 1,000 test examples from the official splits. We found zero duplicate IDs or empty summaries, and removed 3 empty training documents ($20{,}000 \rightarrow 19{,}997$ train rows; 1,000 validation and 1,000 test rows retained).
+
+\section{Dataset Statistics}
+Table~\ref{tab:dataset_stats} reports word-level lengths, compression ratio (article words / summary words), and novel bigram rate (summary bigrams not in the article). Median article length is 295.5--307.0 words (95th percentile 899.05--927.15) while summaries have median 21.0 words and 83.67\%--84.35\% novel bigrams. Figure~\ref{fig:eda} shows the split statistics.
+
+\begin{table}[t]
+\centering
+\caption{Sampled XSum Statistics (Word Tokens, Seed = 42)}
+\label{tab:dataset_stats}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Split} & \textbf{Rows} & \textbf{Doc Mean/Med/P95} & \textbf{Sum Mean/Med/P95} & \textbf{Comp.\ Mean/Med} & \textbf{Novel 2g \%} \\
+\midrule
+Train & 19,997 & 373.96/298.0/926.00 & 21.48/21.0/30.0 & 18.26/14.00 & 83.76\% \\
+Val & 1,000 & 382.74/307.0/927.15 & 21.50/21.0/30.0 & 18.52/14.08 & 83.67\% \\
+Test & 1,000 & 366.05/295.5/899.05 & 21.39/21.0/29.0 & 18.00/13.90 & 84.35\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{c2_eda_lengths_bigrams.png}
+\caption{XSum split distributions for article length, summary length, and novel bigrams.}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+We compared: (1) \textbf{Lead-1 Baseline}, extracting the first non-empty line/sentence; (2) \textbf{Model 1 (LSTM + Attention)}, a bidirectional LSTM encoder and unidirectional LSTM decoder with Bahdanau attention \cite{bahdanau2015neural} trained from scratch; and (3) \textbf{Model 2 (\texttt{t5-small})}, a pretrained transformer \cite{raffel2020t5} fine-tuned with the \texttt{"summarize: "} prefix.
+
+\subsection{Data Split and Leakage Prevention}
+Subsets were sampled with \texttt{SEED = 42} (19,997 / 1,000 / 1,000). Model 1's 25,000-word vocabulary was built solely on the 19,997 training rows to prevent validation/test leakage. Checkpoints were saved every epoch on an NVIDIA Tesla T4 GPU; early stopping and model selection used validation loss only, with the test set evaluated once at the end.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:hyperparams} summarizes model settings. Model 1 trained for up to 8 epochs (best val loss 5.0414 at Epoch 7; 1,159.65\,s) with gradient clip 1.0 and greedy decoding. Model 2 trained for 3 epochs (best val loss 2.4603 at Epoch 3; 1,079.36\,s) with AdamW, FP16, beam search (\texttt{num\_beams=4}), and \texttt{no\_repeat\_ngram\_size=3}.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameters and Selected Settings}
+\label{tab:hyperparams}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lll}
+\toprule
+\textbf{Model} & \textbf{Search / Space} & \textbf{Selected Setting} \\
+\midrule
+Lead-1 & Line vs.\ sent-1 & First non-empty line/sent-1 \\
+Model 1 & Emb 128/256, Hid 256, & Vocab 25k (\texttt{min\_freq=2}), src 400, tgt 40, \\
+(LSTM+Attn) & LR $10^{-3}$, BS 64/128 & Emb 128, BiLSTM 256$\times$2, Adam $10^{-3}$, BS 64 \\
+Model 2 & Epochs 2--3, Beams 4, & \texttt{t5-small}, src 512, tgt 64, AdamW $3\times10^{-4}$, \\
+(\texttt{t5-small}) & No-repeat 3-gram & BS 16, 3 epochs, \texttt{beams=4}, \texttt{no\_repeat=3} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+Table~\ref{tab:results} and Figure~\ref{fig:results} present test results ($n = 1{,}000$) and Model 2 training loss. Fine-tuned \texttt{t5-small} wins across all ROUGE metrics (\textbf{31.02} ROUGE-1, \textbf{9.60} ROUGE-2, \textbf{24.15} ROUGE-L F1; average 17.74 words).
+
+\begin{table}[t]
+\centering
+\caption{Test Set Results on XSum ($n = 1{,}000$)}
+\label{tab:results}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{ROUGE-1} & \textbf{ROUGE-2} & \textbf{ROUGE-L} & \textbf{Avg.\ Words} \\
+\midrule
+Lead-1 Baseline & 16.21 & 1.59 & 11.95 & 20.63 \\
+Model 1 (LSTM + Attention) & 20.54 & 4.02 & 16.92 & 20.01 \\
+\textbf{Model 2 (Fine-Tuned \texttt{t5-small})} & \textbf{31.02} & \textbf{9.60} & \textbf{24.15} & \textbf{17.74} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.48\linewidth]{c2_model2_loss_curve.png}
+\includegraphics[width=0.48\linewidth]{c2_rouge_comparison.png}
+\caption{Left: \texttt{t5-small} loss curve on Tesla T4. Right: Test ROUGE F1 comparison.}
+\label{fig:results}
+\end{figure}
+
+\textbf{Why Lead-1 Fails:} With 84.35\% novel bigrams in test summaries, copying the first sentence yields only 1.59 ROUGE-2 F1, unlike more extractive corpora such as CNN/DailyMail.
+
+\textbf{Truncation and Repetition:} Truncating Model 1 inputs to 400 words cuts off 32.10\% of test articles (vs.\ 21.50\% exceeding 512 subwords in \texttt{t5-small}), losing late-article facts. Model 1 repeats bigrams in 64.70\% and trigrams in 40.10\% of summaries (e.g., \textit{``in the sea in the sea sea off the sea''}) due to greedy decoding and no coverage mechanism \cite{see2017get}; beam search with \texttt{no\_repeat\_ngram\_size=3} in Model 2 lowers this to 7.70\% repeated bigrams and 0.70\% repeated trigrams.
+
+\textbf{Qualitative Examples and Hallucination Audit:} On Test Index 4 (Allsop and Cooke loan/transfer to Blackpool), Model 1 hallucinated \textit{``gillingham have signed former queens park rangers''}, while Model 2 output \textit{``Blackpool have signed midfielder John Allsop on a one-year deal from League One side Cooke''}, swapping names/roles. Personally reading 20 Model 2 summaries against their articles showed \textbf{18 of 20 (90\%)} contained at least one unsupported or contradicted fact (e.g., entity/club swaps or \textit{``Dunham Massey''}), while \textbf{2 of 20 (10\%)} (items 11 and 20) were clean, reflecting noise in XSum references.
+
+\section{Conclusion}
+Fine-tuned \texttt{t5-small} with beam search and trigram blocking outperformed Lead-1 and the LSTM attention model on XSum (\textbf{31.02} ROUGE-1, \textbf{9.60} ROUGE-2, \textbf{24.15} ROUGE-L) and cut trigram repetition from 40.10\% to 0.70\%. However, 18/20 (90\%) of audited \texttt{t5-small} summaries still contained hallucinations. Future work should explore faithfulness filtering, constrained entity decoding, and larger models like \texttt{facebook/bart-base}.
+
+\section*{AI Use Disclosure}
+I used Google Gemini for task workflow guidance, PyTorch/Hugging Face boilerplate code, debugging, and LaTeX formatting assistance on the notebook cells and report draft. I ran every cell myself on Colab (Tesla T4), verified all outputs and figures, personally audited 20 summaries for hallucinations, and take full responsibility for the work.
+
+\begin{thebibliography}{4}
+\bibitem{narayan2018xsum}
+S. Narayan, S. B. Cohen, and M. Lapata, ``Don't Give Me the Details, Just the Summary! Topic-Aware Convolutional Neural Networks for Extreme Summarization,'' \emph{EMNLP}, pp. 1797--1807, 2018.
+\bibitem{bahdanau2015neural}
+D. Bahdanau, K. Cho, and Y. Bengio, ``Neural Machine Translation by Jointly Learning to Align and Translate,'' \emph{ICLR}, 2015.
+\bibitem{raffel2020t5}
+C. Raffel et al., ``Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer,'' \emph{JMLR}, vol. 21, no. 140, pp. 1--67, 2020.
+\bibitem{see2017get}
+A. See, P. J. Liu, and C. D. Manning, ``Get To The Point: Summarization with Pointer-Generator Networks,'' \emph{ACL}, pp. 1073--1083, 2017.
+\end{thebibliography}
+
+\end{document}
